@@ -1,0 +1,41 @@
+{
+  "plc_type": "MITSUBISHI_FX5U_32M",
+  "plc_ip": "192.168.3.39",
+  "plc_port": 5002,
+  "use_simulation": true,
+  "logging_enabled": true,
+  "log_interval_seconds": 5,
+  "admin_password": "admin123",
+  "scaling_enabled": false,
+  "raw_min": 0.0,
+  "raw_max": 4000.0,
+  "temp_min": 0.0,
+  "temp_max": 400.0,
+  "zones": [
+    { "id": "t1", "name": "T1 - Dry Zone Inlet", "group": "DRY", "sp": 45.0, "register": "D100", "scale": 0.1, "alarm_high": 75.0, "warn_high": 65.0 },
+    { "id": "t2", "name": "T2 - Dry Zone Outlet", "group": "DRY", "sp": 55.0, "register": "D102", "scale": 0.1, "alarm_high": 85.0, "warn_high": 75.0 },
+    { "id": "t3", "name": "T3 - Hot Zone HT1", "group": "HOT", "sp": 230.0, "register": "D104", "scale": 0.1, "alarm_high": 270.0, "warn_high": 255.0 },
+    { "id": "t4", "name": "T4 - Hot Zone HT2", "group": "HOT", "sp": 240.0, "register": "D106", "scale": 0.1, "alarm_high": 280.0, "warn_high": 265.0 },
+    { "id": "t5", "name": "T5 - Hot Zone HT3", "group": "HOT", "sp": 245.0, "register": "D108", "scale": 0.1, "alarm_high": 285.0, "warn_high": 270.0 },
+    { "id": "t6", "name": "T6 - Hot Zone HT4", "group": "HOT", "sp": 240.0, "register": "D110", "scale": 0.1, "alarm_high": 280.0, "warn_high": 265.0 },
+    { "id": "t7", "name": "T7 - Hot Zone HT5", "group": "HOT", "sp": 235.0, "register": "D112", "scale": 0.1, "alarm_high": 275.0, "warn_high": 260.0 },
+    { "id": "t8", "name": "T8 - Recirculation Duct", "group": "HOT", "sp": 215.0, "register": "D114", "scale": 0.1, "alarm_high": 260.0, "warn_high": 245.0 },
+    { "id": "t9", "name": "T9 - Cooling Zone Inlet", "group": "COOL", "sp": 38.0, "register": "D116", "scale": 0.1, "alarm_high": 65.0, "warn_high": 55.0 },
+    { "id": "t10", "name": "T10 - Cooling Zone Outlet", "group": "COOL", "sp": 30.0, "register": "D118", "scale": 0.1, "alarm_high": 55.0, "warn_high": 45.0 }
+  ],
+  "motors": [
+    { "id": "m1", "name": "Dry Zone Blower", "register": "Y0" },
+    { "id": "m2", "name": "Hot Zone Blower", "register": "Y1" },
+    { "id": "m3", "name": "Cooling Zone Blower", "register": "Y2" },
+    { "id": "m4", "name": "Heater Recirculation Blower", "register": "Y3" },
+    { "id": "m5", "name": "Exhaust Blower", "register": "Y4" },
+    { "id": "m6", "name": "Conveyor Drive Motor", "register": "Y5" }
+  ],
+  "heaters": [
+    { "id": "ht1", "name": "Heater HT1", "register": "Y6" },
+    { "id": "ht2", "name": "Heater HT2", "register": "Y7" },
+    { "id": "ht3", "name": "Heater HT3", "register": "Y10" },
+    { "id": "ht4", "name": "Heater HT4", "register": "Y11" },
+    { "id": "ht5", "name": "Heater HT5", "register": "Y12" }
+  ]
+}
