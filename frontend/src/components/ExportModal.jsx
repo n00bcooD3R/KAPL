@@ -1,86 +1,82 @@
-import React, { useState } from 'react';
-import { FileSpreadsheet, Download, Clock } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { FileSpreadsheet, Download, RefreshCw } from 'lucide-react';
+import { fetchReportPreview } from '../services/api';
 
 export default function ExportModal() {
-  const now = new Date();
-  const todayStr = now.toISOString().substring(0, 10);
-  const [start, setStart] = useState(`${todayStr}T00:00`);
-  const [end, setEnd] = useState(`${todayStr}T23:59`);
-  const [interval, setInterval] = useState('5');
+  const [preview, setPreview] = useState(null);
+  const [loading, setLoading] = useState(false);
+
+  const loadPreview = async () => {
+    setLoading(true);
+    try {
+      const data = await fetchReportPreview();
+      setPreview(data);
+    } catch (e) {
+      console.error(e);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    loadPreview();
+  }, []);
 
   const handleDownload = () => {
     const protocol = window.location.protocol === 'https:' ? 'https:' : 'http:';
-    const url = `${protocol}//${window.location.host}/api/export.xlsx?start=${encodeURIComponent(start)}&end=${encodeURIComponent(end)}&interval=${interval}`;
+    const url = `${protocol}//${window.location.host}/api/export.xlsx`;
     window.open(url, '_blank');
   };
 
+  const fields = preview?.fields || [];
+
   return (
-    <div className="scada-card" style={{ padding: '24px', maxWidth: '640px' }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '20px' }}>
-        <div style={{ background: 'rgba(0, 230, 118, 0.15)', padding: '10px', borderRadius: '8px', border: '1px solid var(--color-normal)' }}>
-          <FileSpreadsheet size={24} color="var(--color-normal)" />
+    <div className="scada-card" style={{ padding: '24px', maxWidth: '820px' }}>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px', marginBottom: '20px', flexWrap: 'wrap' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+          <div style={{ background: 'rgba(0, 230, 118, 0.15)', padding: '10px', borderRadius: '8px', border: '1px solid var(--color-normal)' }}>
+            <FileSpreadsheet size={24} color="var(--color-normal)" />
+          </div>
+          <div>
+            <h3 className="scada-title" style={{ color: '#FFF' }}>EXCEL TELEMETRY REPORT EXPORTER</h3>
+            <p style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>
+              Exports KAPL batch header (from configured FX5U registers), T1–T10 logs, trend chart, and alarms (.xlsx).
+            </p>
+          </div>
         </div>
-        <div>
-          <h3 className="scada-title" style={{ color: '#FFF' }}>EXCEL TELEMETRY REPORT EXPORTER</h3>
-          <p style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>
-            Export T1–T10 temperatures, 6 motor ON/OFF logs, embedded Excel trend charts, and alarm history (.xlsx).
-          </p>
-        </div>
+        <button type="button" onClick={loadPreview} className="btn-scada" style={{ padding: '8px 12px', fontSize: '0.78rem' }}>
+          <RefreshCw size={14} />
+          {loading ? 'Reading PLC...' : 'Refresh Header Values'}
+        </button>
       </div>
 
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px', marginBottom: '16px' }}>
-        <div>
-          <label style={{ fontSize: '0.75rem', color: 'var(--text-muted)', display: 'block', marginBottom: '6px', fontWeight: 600 }}>
-            Start Time
-          </label>
-          <input
-            type="datetime-local"
-            value={start}
-            onChange={(e) => setStart(e.target.value)}
-            style={{ width: '100%', padding: '10px', background: '#091322', border: '1px solid var(--border-color)', borderRadius: '6px', color: '#FFF' }}
-          />
+      {/* Report Header Preview */}
+      <div style={{ background: '#091322', border: '1px solid var(--border-color)', borderRadius: '8px', padding: '16px', marginBottom: '20px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '14px', paddingBottom: '12px', marginBottom: '14px', borderBottom: '1px solid var(--border-color)', flexWrap: 'wrap' }}>
+          <img src="/kapl-logo.png" alt="KAPL Logo" style={{ height: '38px', width: 'auto', objectFit: 'contain' }} />
+          <div style={{ fontWeight: 800, fontSize: '0.96rem', color: '#FFFFFF', letterSpacing: '0.03em' }}>
+            KARNATAKA ANTIBIOTICS &amp; PHARMA LIMITED PVT.LTD
+          </div>
         </div>
-        <div>
-          <label style={{ fontSize: '0.75rem', color: 'var(--text-muted)', display: 'block', marginBottom: '6px', fontWeight: 600 }}>
-            End Time
-          </label>
-          <input
-            type="datetime-local"
-            value={end}
-            onChange={(e) => setEnd(e.target.value)}
-            style={{ width: '100%', padding: '10px', background: '#091322', border: '1px solid var(--border-color)', borderRadius: '6px', color: '#FFF' }}
-          />
-        </div>
-      </div>
 
-      <div style={{ marginBottom: '24px' }}>
-        <label style={{ fontSize: '0.75rem', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '6px', fontWeight: 600 }}>
-          <Clock size={14} color="var(--color-cyan)" />
-          Sampling Interval (5 sec – 2 hr)
-        </label>
-        <select
-          value={interval}
-          onChange={(e) => setInterval(e.target.value)}
-          style={{
-            width: '100%',
-            padding: '10px 12px',
-            background: '#091322',
-            border: '1px solid var(--border-color)',
-            borderRadius: '6px',
-            color: '#FFF',
-            fontSize: '0.85rem',
-            fontWeight: 600,
-          }}
-        >
-          <option value="5">Every 5 Seconds (Default)</option>
-          <option value="10">Every 10 Seconds</option>
-          <option value="30">Every 30 Seconds</option>
-          <option value="60">Every 1 Minute</option>
-          <option value="300">Every 5 Minutes</option>
-          <option value="900">Every 15 Minutes</option>
-          <option value="3600">Every 1 Hour</option>
-          <option value="7200">Every 2 Hours</option>
-        </select>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '8px 18px', fontSize: '0.8rem' }}>
+          {fields.map(f => (
+            <div key={f.id} style={{ display: 'flex', justifyContent: 'space-between', gap: '8px', padding: '5px 0', borderBottom: '1px solid rgba(30, 52, 86, 0.45)' }}>
+              <span style={{ color: 'var(--text-muted)', fontWeight: 600 }}>
+                {f.label}{f.unit ? ` (${f.unit})` : ''} :
+              </span>
+              <span style={{ fontFamily: 'var(--font-mono)', color: '#FFF' }}>
+                {f.value !== '' && f.value !== null && f.value !== undefined ? String(f.value) : (f.register ? `[${f.register}]` : '—')}
+              </span>
+            </div>
+          ))}
+          <div style={{ display: 'flex', justifyContent: 'space-between', gap: '8px', padding: '5px 0', borderBottom: '1px solid rgba(30, 52, 86, 0.45)' }}>
+            <span style={{ color: 'var(--text-muted)', fontWeight: 600 }}>Current date and time :</span>
+            <span style={{ fontFamily: 'var(--font-mono)', color: 'var(--color-cyan)' }}>
+              {preview?.generated_at || new Date().toLocaleString()}
+            </span>
+          </div>
+        </div>
       </div>
 
       <button className="btn-scada btn-cyan" onClick={handleDownload} style={{ width: '100%', justifyContent: 'center', padding: '12px', borderRadius: '8px', fontWeight: 700 }}>

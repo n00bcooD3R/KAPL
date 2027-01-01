@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { Lock, Save, Settings, Power, Cpu, Thermometer, Flame } from 'lucide-react';
-import { fetchConfig, saveConfig, verifyAdmin } from '../services/api';
+import { Lock, Save, Settings, Power, Cpu, Thermometer, Flame, Wifi, RefreshCw, FileSpreadsheet } from 'lucide-react';
+import { fetchConfig, saveConfig, verifyAdmin, fetchPlcStatus, testPlcConnection } from '../services/api';
 
 const inputStyle = {
   width: '100%',
@@ -18,11 +18,18 @@ export default function SettingsView() {
   const [cfg, setCfg] = useState(null);
   const [msg, setMsg] = useState('');
   const [isErr, setIsErr] = useState(false);
+  const [plcStatus, setPlcStatus] = useState(null);
+  const [testingPlc, setTestingPlc] = useState(false);
+  const [testResult, setTestResult] = useState(null);
 
   useEffect(() => {
-    if (authorized) {
-      fetchConfig().then(setCfg).catch(console.error);
-    }
+    if (!authorized) return;
+    fetchConfig().then(setCfg).catch(console.error);
+    fetchPlcStatus().then(setPlcStatus).catch(console.error);
+    const timer = setInterval(() => {
+      fetchPlcStatus().then(setPlcStatus).catch(() => {});
+    }, 2000);
+    return () => clearInterval(timer);
   }, [authorized]);
 
   const handleLogin = async (e) => {
@@ -43,9 +50,29 @@ export default function SettingsView() {
       await saveConfig(cfg);
       setMsg('FX5U-32M configuration saved and PLC engine reloaded.');
       setIsErr(false);
+      fetchPlcStatus().then(setPlcStatus).catch(() => {});
     } catch (err) {
       setMsg('Error saving: ' + err.message);
       setIsErr(true);
+    }
+  };
+
+  const handleTestPlc = async () => {
+    setTestingPlc(true);
+    setTestResult(null);
+    try {
+      const reg = cfg?.zones?.[0]?.register || 'D100';
+      const res = await testPlcConnection({
+        plc_ip: cfg?.plc_ip,
+        plc_port: Number(cfg?.plc_port || 5002),
+        register: reg,
+      });
+      setTestResult(res);
+      fetchPlcStatus().then(setPlcStatus).catch(() => {});
+    } catch (err) {
+      setTestResult({ ok: false, error: err.message });
+    } finally {
+      setTestingPlc(false);
     }
   };
 
@@ -88,6 +115,8 @@ export default function SettingsView() {
 
   const isSim = Boolean(cfg.use_simulation);
   const isLogging = Boolean(cfg.logging_enabled);
+  const isTriggerGated = cfg.logging_trigger_enabled !== false;
+  const isSimBitOn = cfg.sim_logging_bit !== false;
   const isLinearScale = Boolean(cfg.scaling_enabled);
 
   return (
@@ -131,6 +160,17 @@ export default function SettingsView() {
               value={cfg.log_interval_seconds ?? 5}
               onChange={(e) => setCfg({ ...cfg, log_interval_seconds: Number(e.target.value) })}
               style={inputStyle}
+            />
+          </div>
+          <div>
+            <label style={{ fontSize: '0.74rem', color: 'var(--text-muted)', display: 'block', marginBottom: '4px' }}>
+              Logging Enable Bit (FX5U)
+            </label>
+            <input
+              value={cfg.logging_trigger_register ?? 'M100'}
+              onChange={(e) => setCfg({ ...cfg, logging_trigger_register: e.target.value.toUpperCase() })}
+              placeholder="M100 (or X0, D200.0)"
+              style={{ ...inputStyle, fontFamily: 'var(--font-mono)' }}
             />
           </div>
         </div>
@@ -180,6 +220,44 @@ export default function SettingsView() {
 
           <button
             type="button"
+            onClick={() => setCfg({ ...cfg, logging_trigger_enabled: !isTriggerGated })}
+            className="btn-scada"
+            style={{
+              justifyContent: 'space-between',
+              padding: '10px 14px',
+              background: isTriggerGated ? 'rgba(0, 242, 254, 0.14)' : 'rgba(148, 163, 184, 0.1)',
+              borderColor: isTriggerGated ? 'var(--color-cyan)' : 'var(--border-color)',
+              color: '#FFFFFF',
+            }}
+          >
+            <span style={{ fontSize: '0.8rem' }}>PLC Memory Bit Gate</span>
+            <span style={{ fontWeight: 800, fontSize: '0.72rem', color: isTriggerGated ? 'var(--color-cyan)' : 'var(--text-muted)' }}>
+              {isTriggerGated ? `ONLY WHEN ${cfg.logging_trigger_register || 'BIT'} = ON` : 'ALWAYS LOG'}
+            </span>
+          </button>
+
+          {isSim && isTriggerGated && (
+            <button
+              type="button"
+              onClick={() => setCfg({ ...cfg, sim_logging_bit: !isSimBitOn })}
+              className="btn-scada"
+              style={{
+                justifyContent: 'space-between',
+                padding: '10px 14px',
+                background: isSimBitOn ? 'rgba(0, 230, 118, 0.14)' : 'rgba(255, 51, 102, 0.14)',
+                borderColor: isSimBitOn ? 'var(--color-normal)' : 'var(--color-alarm)',
+                color: '#FFFFFF',
+              }}
+            >
+              <span style={{ fontSize: '0.8rem' }}>Simulated {cfg.logging_trigger_register || 'M100'} State</span>
+              <span style={{ fontWeight: 800, fontSize: '0.72rem', color: isSimBitOn ? 'var(--color-normal)' : 'var(--color-alarm)' }}>
+                {isSimBitOn ? 'ON (1)' : 'OFF (0)'}
+              </span>
+            </button>
+          )}
+
+          <button
+            type="button"
             onClick={() => setCfg({ ...cfg, scaling_enabled: !isLinearScale })}
             className="btn-scada"
             style={{
@@ -215,6 +293,117 @@ export default function SettingsView() {
               <label style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>Temp Max (°C)</label>
               <input type="number" value={cfg.temp_max ?? 400} onChange={(e) => setCfg({ ...cfg, temp_max: Number(e.target.value) })} style={inputStyle} />
             </div>
+          </div>
+        )}
+      </div>
+
+      {/* Section 1B: PLC Communication Check & History */}
+      <div className="scada-card" style={{ padding: '18px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '10px', marginBottom: '12px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+            <Wifi
+              size={18}
+              color={
+                plcStatus?.communication_happening
+                  ? 'var(--color-normal)'
+                  : plcStatus?.use_simulation
+                  ? 'var(--color-cyan)'
+                  : 'var(--color-alarm)'
+              }
+            />
+            <h4 className="scada-title" style={{ color: '#FFF' }}>PLC COMMUNICATION DIAGNOSTICS</h4>
+          </div>
+
+          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+            <span
+              className="badge"
+              style={{
+                background: plcStatus?.communication_happening
+                  ? 'rgba(0, 230, 118, 0.14)'
+                  : plcStatus?.use_simulation
+                  ? 'rgba(0, 242, 254, 0.12)'
+                  : 'rgba(255, 51, 102, 0.14)',
+                color: plcStatus?.communication_happening
+                  ? 'var(--color-normal)'
+                  : plcStatus?.use_simulation
+                  ? 'var(--color-cyan)'
+                  : 'var(--color-alarm)',
+                border: `1px solid ${
+                  plcStatus?.communication_happening
+                    ? 'var(--color-normal)'
+                    : plcStatus?.use_simulation
+                    ? 'var(--color-cyan)'
+                    : 'var(--color-alarm)'
+                }`,
+              }}
+            >
+              {plcStatus?.communication_happening
+                ? 'COMMUNICATION HAPPENING'
+                : plcStatus?.use_simulation
+                ? 'SIMULATION MODE (PLC IDLE)'
+                : 'NO COMMUNICATION'}
+            </span>
+
+            <button
+              type="button"
+              onClick={handleTestPlc}
+              disabled={testingPlc}
+              className="btn-scada btn-cyan"
+              style={{ padding: '7px 14px', fontSize: '0.78rem' }}
+            >
+              <RefreshCw size={14} />
+              {testingPlc ? 'Testing...' : 'Check PLC Communication'}
+            </button>
+          </div>
+        </div>
+
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: '10px', fontSize: '0.78rem' }}>
+          <div style={{ background: '#091322', padding: '10px 12px', borderRadius: '6px', border: '1px solid var(--border-color)' }}>
+            <div style={{ color: 'var(--text-muted)', fontSize: '0.7rem', marginBottom: '3px' }}>COMMUNICATED BEFORE</div>
+            <div style={{ fontWeight: 700, color: plcStatus?.communicated_before ? 'var(--color-normal)' : '#E2E8F0' }}>
+              {plcStatus?.communicated_before ? 'YES (Success recorded)' : 'NO (Never connected)'}
+            </div>
+          </div>
+
+          <div style={{ background: '#091322', padding: '10px 12px', borderRadius: '6px', border: '1px solid var(--border-color)' }}>
+            <div style={{ color: 'var(--text-muted)', fontSize: '0.7rem', marginBottom: '3px' }}>LAST SUCCESSFUL COMM</div>
+            <div style={{ fontFamily: 'var(--font-mono)', color: '#FFF' }}>
+              {plcStatus?.last_success_at ? plcStatus.last_success_at.replace('T', ' ') : 'Never'}
+            </div>
+          </div>
+
+          <div style={{ background: '#091322', padding: '10px 12px', borderRadius: '6px', border: '1px solid var(--border-color)' }}>
+            <div style={{ color: 'var(--text-muted)', fontSize: '0.7rem', marginBottom: '3px' }}>POLL COUNTS / LATENCY</div>
+            <div style={{ fontFamily: 'var(--font-mono)', color: '#FFF' }}>
+              {plcStatus ? `${plcStatus.success_count} OK / ${plcStatus.error_count} Err` : '—'}
+              {plcStatus?.last_latency_ms != null ? ` (${plcStatus.last_latency_ms} ms)` : ''}
+            </div>
+          </div>
+
+          <div style={{ background: '#091322', padding: '10px 12px', borderRadius: '6px', border: '1px solid var(--border-color)' }}>
+            <div style={{ color: 'var(--text-muted)', fontSize: '0.7rem', marginBottom: '3px' }}>LAST ERROR</div>
+            <div style={{ fontFamily: 'var(--font-mono)', color: plcStatus?.last_error ? 'var(--color-alarm)' : 'var(--text-muted)', wordBreak: 'break-word' }}>
+              {plcStatus?.last_error || 'None'}
+            </div>
+          </div>
+        </div>
+
+        {testResult && (
+          <div
+            style={{
+              marginTop: '12px',
+              padding: '10px 12px',
+              borderRadius: '6px',
+              fontSize: '0.8rem',
+              fontFamily: 'var(--font-mono)',
+              background: testResult.ok ? 'rgba(0, 230, 118, 0.12)' : 'rgba(255, 51, 102, 0.12)',
+              border: `1px solid ${testResult.ok ? 'var(--color-normal)' : 'var(--color-alarm)'}`,
+              color: testResult.ok ? 'var(--color-normal)' : 'var(--color-alarm)',
+            }}
+          >
+            {testResult.ok
+              ? `TEST PASSED: Connected to ${testResult.ip}:${testResult.port} • Read ${testResult.register} = ${testResult.sample_value} (${testResult.latency_ms} ms)`
+              : `TEST FAILED (${testResult.ip || cfg.plc_ip}:${testResult.port || cfg.plc_port}): ${testResult.error}`}
           </div>
         )}
       </div>
@@ -332,6 +521,79 @@ export default function SettingsView() {
                   </td>
                 </tr>
               ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {/* Section 4: Report Header Registers (Batch & Process Parameters) */}
+      <div className="scada-card" style={{ padding: '18px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '12px' }}>
+          <FileSpreadsheet size={18} color="var(--color-normal)" />
+          <h4 className="scada-title" style={{ color: '#FFF' }}>EXCEL REPORT HEADER REGISTERS (BATCH &amp; RECIPE)</h4>
+        </div>
+        <p style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginBottom: '12px' }}>
+          Map each report header field to its FX5U word register (e.g. D300, D320). Leave blank if unused. Current date and time is added automatically on export.
+        </p>
+
+        <div style={{ overflowX: 'auto' }}>
+          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.8rem' }}>
+            <thead>
+              <tr style={{ borderBottom: '1px solid var(--border-color)', color: 'var(--text-muted)', textAlign: 'left' }}>
+                <th style={{ padding: '8px' }}>Report Field</th>
+                <th style={{ padding: '8px', width: '130px' }}>FX5U Register</th>
+                <th style={{ padding: '8px', width: '165px' }}>Data Format</th>
+                <th style={{ padding: '8px', width: '95px' }}>Words</th>
+              </tr>
+            </thead>
+            <tbody>
+              {(cfg.report_fields || []).map((rf, idx) => {
+                const isStr = (rf.data_type || 'int') === 'string';
+                return (
+                  <tr key={rf.id} style={{ borderBottom: '1px solid rgba(30, 52, 86, 0.4)' }}>
+                    <td style={{ padding: '6px 8px', fontWeight: 600, color: '#E2E8F0' }}>
+                      {rf.label}{rf.unit ? ` (${rf.unit})` : ''}
+                    </td>
+                    <td style={{ padding: '6px 8px' }}>
+                      <input
+                        value={rf.register || ''}
+                        onChange={(e) => updateListItem('report_fields', idx, 'register', e.target.value.toUpperCase())}
+                        placeholder="e.g. D300"
+                        style={{ ...inputStyle, fontFamily: 'var(--font-mono)', textAlign: 'center' }}
+                      />
+                    </td>
+                    <td style={{ padding: '6px 8px' }}>
+                      <select
+                        value={rf.data_type || 'int'}
+                        onChange={(e) => updateListItem('report_fields', idx, 'data_type', e.target.value)}
+                        style={inputStyle}
+                      >
+                        <option value="string">Text (ASCII)</option>
+                        <option value="int">Number (16-bit)</option>
+                        <option value="scale_0.1">Decimal ÷10</option>
+                        <option value="dint">32-bit Integer</option>
+                        <option value="float">Float (32-bit)</option>
+                      </select>
+                    </td>
+                    <td style={{ padding: '6px 8px' }}>
+                      <input
+                        type="number"
+                        min="1"
+                        max="32"
+                        disabled={!isStr}
+                        value={isStr ? (rf.words ?? 10) : (rf.data_type === 'dint' || rf.data_type === 'float' ? 2 : 1)}
+                        onChange={(e) => updateListItem('report_fields', idx, 'words', Number(e.target.value))}
+                        style={{
+                          ...inputStyle,
+                          fontFamily: 'var(--font-mono)',
+                          textAlign: 'center',
+                          opacity: isStr ? 1 : 0.45,
+                        }}
+                      />
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>

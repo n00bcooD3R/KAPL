@@ -16,7 +16,7 @@ from database import (
     fetch_recent_history,
     log_setpoint_change,
 )
-from plc_engine import TunnelPLCEngine, load_config, save_config
+from plc_engine import TunnelPLCEngine, load_config, save_config, DEFAULT_REPORT_FIELDS
 from fx5u_client import parse_fx5u_address
 from exporter import generate_excel_report
 
@@ -44,6 +44,12 @@ class AdminVerifyRequest(BaseModel):
     password: str
 
 
+class PlcTestRequest(BaseModel):
+    plc_ip: str | None = None
+    plc_port: int | None = None
+    register: str | None = None
+
+
 async def telemetry_loop():
     global latest_telemetry
     last_log_ts = 0.0
@@ -56,7 +62,12 @@ async def telemetry_loop():
             cfg = load_config()
             now_ts = asyncio.get_event_loop().time()
             interval = max(1, int(cfg.get("log_interval_seconds", 5)))
-            if cfg.get("logging_enabled", True) and (now_ts - last_log_ts >= interval):
+            should_log = (
+                cfg.get("logging_enabled", True)
+                and data.get("connected", False)
+                and data.get("logging_active", False)
+            )
+            if should_log and (now_ts - last_log_ts >= interval):
                 save_telemetry(data)
                 last_log_ts = now_ts
 
@@ -173,6 +184,8 @@ def start_all_motors():
 def get_config():
     cfg = dict(load_config())
     cfg.pop("admin_password", None)
+    if not cfg.get("report_fields"):
+        cfg["report_fields"] = DEFAULT_REPORT_FIELDS
     return cfg
 
 
@@ -184,6 +197,9 @@ def update_config(new_cfg: dict):
         "plc_port",
         "use_simulation",
         "logging_enabled",
+        "logging_trigger_enabled",
+        "logging_trigger_register",
+        "sim_logging_bit",
         "log_interval_seconds",
         "scaling_enabled",
         "raw_min",
@@ -194,8 +210,22 @@ def update_config(new_cfg: dict):
         if key in new_cfg:
             cfg[key] = new_cfg[key]
 
-    # Validate & save FX5U registers for zones, motors, and heaters
+    # Validate & save FX5U registers for logging trigger, zones, motors, and heaters
     try:
+        trigger_enabled = bool(cfg.get("logging_trigger_enabled", True))
+        trigger_reg = str(cfg.get("logging_trigger_register", "") or "").strip().upper()
+        if trigger_reg:
+            parsed_trigger = parse_fx5u_address(trigger_reg)
+            if parsed_trigger["kind"] != "bit" and parsed_trigger["bit_index"] is None:
+                raise ValueError(
+                    f"Logging trigger register '{trigger_reg}' must be a bit/coil (e.g. M100, X0, D200.0)"
+                )
+            cfg["logging_trigger_register"] = parsed_trigger["raw"]
+        elif trigger_enabled:
+            raise ValueError("Logging trigger memory bit register is required when trigger gating is enabled")
+        else:
+            cfg["logging_trigger_register"] = ""
+
         if isinstance(new_cfg.get("zones"), list):
             for item in new_cfg["zones"]:
                 if "register" in item:
@@ -213,6 +243,20 @@ def update_config(new_cfg: dict):
                 if "register" in item:
                     parse_fx5u_address(item["register"])
             cfg["heaters"] = new_cfg["heaters"]
+
+        if isinstance(new_cfg.get("report_fields"), list):
+            cleaned_fields = []
+            for item in new_cfg["report_fields"]:
+                reg = str(item.get("register") or "").strip().upper()
+                if reg:
+                    parsed = parse_fx5u_address(reg)
+                    if parsed["kind"] != "word" or parsed["bit_index"] is not None:
+                        raise ValueError(
+                            f"Report field '{item.get('label', item.get('id'))}' register '{reg}' must be a word register (e.g. D300)"
+                        )
+                    reg = parsed["raw"]
+                cleaned_fields.append({**item, "register": reg})
+            cfg["report_fields"] = cleaned_fields
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
 
@@ -229,13 +273,29 @@ def verify_admin(req: AdminVerifyRequest):
     raise HTTPException(status_code=401, detail="Invalid password")
 
 
+@app.get("/api/plc/status")
+def get_plc_status():
+    return engine.get_plc_status()
+
+
+@app.post("/api/plc/test")
+def test_plc_connection(req: PlcTestRequest):
+    return engine.test_plc_connection(ip=req.plc_ip, port=req.plc_port, register=req.register)
+
+
+@app.get("/api/report/preview")
+def preview_report_header():
+    return engine.read_report_metadata()
+
+
 @app.get("/api/export.xlsx")
 def export_excel(
-    start: str = Query(...),
-    end: str = Query(...),
+    start: str | None = Query(None),
+    end: str | None = Query(None),
     interval: int = Query(5, ge=5, le=7200),
 ):
-    buf = generate_excel_report(start, end, interval_seconds=interval)
+    report_meta = engine.read_report_metadata()
+    buf = generate_excel_report(start, end, interval_seconds=interval, report_meta=report_meta)
     filename = f"KAPL_Tunnel_Report_{datetime.now().strftime('%Y%m%d_%H%M%S')}.xlsx"
     return StreamingResponse(
         buf,

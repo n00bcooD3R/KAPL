@@ -78,7 +78,14 @@ export async function saveConfig(cfg) {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(cfg),
   });
-  if (!res.ok) throw new Error('Failed to save config');
+  if (!res.ok) {
+    let detail = 'Failed to save config';
+    try {
+      const errData = await res.json();
+      if (errData?.detail) detail = errData.detail;
+    } catch {}
+    throw new Error(detail);
+  }
   return res.json();
 }
 
@@ -89,6 +96,28 @@ export async function verifyAdmin(password) {
     body: JSON.stringify({ password }),
   });
   if (!res.ok) throw new Error('Unauthorized');
+  return res.json();
+}
+
+export async function fetchPlcStatus() {
+  const res = await fetch(`${API_BASE}/api/plc/status`);
+  if (!res.ok) throw new Error('Failed to fetch PLC communication status');
+  return res.json();
+}
+
+export async function testPlcConnection(payload) {
+  const res = await fetch(`${API_BASE}/api/plc/test`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload || {}),
+  });
+  if (!res.ok) throw new Error('Failed to test PLC communication');
+  return res.json();
+}
+
+export async function fetchReportPreview() {
+  const res = await fetch(`${API_BASE}/api/report/preview`);
+  if (!res.ok) throw new Error('Failed to load report preview');
   return res.json();
 }
 

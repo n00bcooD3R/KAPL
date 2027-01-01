@@ -11,6 +11,8 @@ export default function Header({ telemetry }) {
 
   const status = telemetry?.status_summary || 'OPERATIONAL';
   const mode = telemetry?.mode || 'SIMULATION';
+  const loggingActive = Boolean(telemetry?.logging_active);
+  const triggerReg = telemetry?.logging_trigger_register;
   const isAlarm = status === 'ALARM';
   const isWarn = status === 'WARNING';
 
@@ -54,6 +56,16 @@ export default function Header({ telemetry }) {
         }}>
           <ShieldCheck size={13} />
           {mode}
+        </span>
+
+        <span className="badge" style={{
+          background: loggingActive ? 'rgba(0, 230, 118, 0.12)' : 'rgba(148, 163, 184, 0.12)',
+          color: loggingActive ? 'var(--color-normal)' : 'var(--text-muted)',
+          border: `1px solid ${loggingActive ? 'rgba(0, 230, 118, 0.4)' : 'var(--border-color)'}`,
+        }}>
+          {loggingActive
+            ? `LOG ON${triggerReg ? ` (${triggerReg})` : ''}`
+            : `LOG PAUSED${triggerReg ? ` (${triggerReg}=0)` : ''}`}
         </span>
 
         <div style={{

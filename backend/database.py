@@ -156,13 +156,22 @@ def get_alarms(limit: int = 50, active_only: bool = False, start_iso: str = None
         return [dict(r) for r in rows]
 
 
-def fetch_telemetry_logs(start_iso: str, end_iso: str, interval_seconds: int = 5):
+def fetch_telemetry_logs(start_iso: str = None, end_iso: str = None, interval_seconds: int = 5):
     with get_connection() as con:
-        rows = con.execute("""
-            SELECT * FROM telemetry_logs
-            WHERE timestamp >= ? AND timestamp <= ?
-            ORDER BY id ASC
-        """, (start_iso, end_iso)).fetchall()
+        conditions = []
+        params = []
+        if start_iso:
+            conditions.append("timestamp >= ?")
+            params.append(start_iso)
+        if end_iso:
+            conditions.append("timestamp <= ?")
+            params.append(end_iso)
+
+        where_clause = f"WHERE {' AND '.join(conditions)}" if conditions else ""
+        rows = con.execute(
+            f"SELECT * FROM telemetry_logs {where_clause} ORDER BY id ASC",
+            tuple(params),
+        ).fetchall()
 
         if not rows:
             return []

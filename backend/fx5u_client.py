@@ -114,10 +114,14 @@ class MitsubishiFX5UClient:
             buf.extend(chunk)
         return bytes(buf)
 
-    def read_words(self, device_code: int, head: int, count: int) -> list[int]:
+    def read_words_raw(self, device_code: int, head: int, count: int) -> bytes:
         frame = self._build_3e_batch_read(device_code, head, count, is_bit=False)
         data = self._transact(frame)
-        return list(struct.unpack(f"<{count}h", data[: count * 2]))
+        return data[: count * 2]
+
+    def read_words(self, device_code: int, head: int, count: int) -> list[int]:
+        data = self.read_words_raw(device_code, head, count)
+        return list(struct.unpack(f"<{count}h", data))
 
     def read_bits(self, device_code: int, head: int, count: int) -> list[bool]:
         frame = self._build_3e_batch_read(device_code, head, count, is_bit=True)
@@ -138,3 +142,36 @@ class MitsubishiFX5UClient:
         if parsed["bit_index"] is not None:
             return bool((word_val >> parsed["bit_index"]) & 0x01)
         return float(word_val)
+
+    def read_string(self, addr: str, word_count: int = 10) -> str:
+        parsed = parse_fx5u_address(addr)
+        if parsed["kind"] != "word":
+            raise ValueError(f"String register '{addr}' must be a word device (e.g. D300)")
+        raw = self.read_words_raw(parsed["code"], parsed["head"], max(1, int(word_count)))
+        nul_idx = raw.find(b"\x00")
+        if nul_idx != -1:
+            raw = raw[:nul_idx]
+        raw = raw.replace(b"\xff", b"")
+        return raw.decode("ascii", errors="ignore").strip()
+
+    def read_typed_value(self, addr: str, data_type: str = "int", word_count: int = 10):
+        parsed = parse_fx5u_address(addr)
+        dtype = (data_type or "int").lower()
+        if dtype == "string":
+            return self.read_string(addr, word_count=word_count)
+        if dtype == "dint":
+            if parsed["kind"] != "word":
+                raise ValueError(f"32-bit register '{addr}' must be a word device")
+            raw = self.read_words_raw(parsed["code"], parsed["head"], 2)
+            return int(struct.unpack("<i", raw)[0])
+        if dtype == "float":
+            if parsed["kind"] != "word":
+                raise ValueError(f"Float register '{addr}' must be a word device")
+            raw = self.read_words_raw(parsed["code"], parsed["head"], 2)
+            return round(float(struct.unpack("<f", raw)[0]), 2)
+        val = self.read_register_value(addr)
+        if isinstance(val, bool):
+            return int(val)
+        if dtype == "scale_0.1":
+            return round(float(val) * 0.1, 1)
+        return int(round(float(val)))
